@@ -24,9 +24,16 @@ import '../../../home/presentation/widgets/map_placeholder.dart';
 /// 경로 위 방지턱에 접근하면 경고를 띄운다.
 /// TBT(턴바이턴) 안내는 KNSDK가 있어야 가능해 현재는 제공하지 않는다.
 class NavigationPage extends ConsumerStatefulWidget {
-  final RouteInfo route;
+  final RouteInfo routeInfo;
 
-  const NavigationPage({super.key, required this.route});
+  /// true면 실제 GPS 대신 경로 폴리라인을 따라 자동 주행한다(테스트용).
+  final bool simulationMode;
+
+  const NavigationPage({
+    super.key,
+    required this.routeInfo,
+    this.simulationMode = false,
+  });
 
   @override
   ConsumerState<NavigationPage> createState() => _NavigationPageState();
@@ -35,8 +42,6 @@ class NavigationPage extends ConsumerStatefulWidget {
 class _NavigationPageState extends ConsumerState<NavigationPage> {
   KakaoMapController? _mapController;
   StreamSubscription<Position>? _positionSub;
-
-  Position? _currentPosition;
 
   int _remainingSeconds = 0;
   int _remainingMeters = 0;
@@ -60,6 +65,17 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
   /// 주행 중 유지할 줌 레벨
   static const int _navZoomLevel = 17;
 
+  /// 한 번의 갱신에서 허용할 최대 회전량(도). 선회 시 지도가 튀지 않게 한다.
+  static const double _maxBearingStep = 5.0;
+
+  /// 시뮬레이션 상태
+  Timer? _simTimer;
+  int _simIndex = 0;
+  List<RoutePoint> _simPoints = const [];
+
+  /// 마지막으로 반영된 위치 (GPS/시뮬레이션 공통)
+  LatLng? _currentLatLng;
+
   /// 이미 지나간 방지턱 (재경고 방지)
   final Set<int?> _warnedBumpIds = {};
 
@@ -72,22 +88,111 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
   @override
   void initState() {
     super.initState();
-    _remainingSeconds = widget.route.durationSeconds;
-    _remainingMeters = widget.route.distanceMeters;
+    _remainingSeconds = widget.routeInfo.durationSeconds;
+    _remainingMeters = widget.routeInfo.distanceMeters;
 
     if (kDebugMode) {
-      debugPrint('[Nav] 경로: ${widget.route.routeId}, '
-          '폴리라인 ${widget.route.polyline.length}점, '
-          '방지턱 ${widget.route.bumpsOnRoute.length}개');
+      debugPrint('[Nav] 경로: ${widget.routeInfo.routeId}, '
+          '폴리라인 ${widget.routeInfo.polyline.length}점, '
+          '방지턱 ${widget.routeInfo.bumpsOnRoute.length}개');
     }
 
-    _startGpsTracking();
+    if (widget.simulationMode) {
+      _startSimulation();
+    } else {
+      _startGpsTracking();
+    }
   }
 
   @override
   void dispose() {
+    _simTimer?.cancel();
     _positionSub?.cancel();
     super.dispose();
+  }
+
+  // ── 시뮬레이션 ──
+
+  /// 경로 폴리라인을 10m 간격으로 보간해 200ms마다 한 칸씩 전진한다.
+  /// (10m / 0.2s ≒ 180km/h 이므로 빠른 미리보기 용도다.)
+  void _startSimulation() {
+    final polyline = widget.routeInfo.polyline;
+    if (polyline.isEmpty) return;
+
+    _simPoints = _interpolatePolyline(polyline, intervalMeters: 10);
+    if (kDebugMode) {
+      debugPrint('[Nav][SIM] 폴리라인 ${polyline.length}점 → 보간 ${_simPoints.length}점');
+    }
+
+    // 시작 방위각을 첫 구간 방향으로 맞춰두면 초기 회전이 튀지 않는다.
+    if (_simPoints.length >= 2) {
+      _currentBearing = _calculateBearing(_simPoints[0], _simPoints[1]);
+    }
+    _onLocationUpdate(
+      LatLng(_simPoints[0].latitude, _simPoints[0].longitude),
+      speedKmh: 0,
+      targetBearing: _currentBearing,
+      smoothBearing: false,
+    );
+
+    _simTimer = Timer.periodic(const Duration(milliseconds: 200), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_simIndex >= _simPoints.length - 1) {
+        timer.cancel();
+        _onArrival();
+        return;
+      }
+
+      final current = _simPoints[_simIndex];
+      final next = _simPoints[_simIndex + 1];
+
+      _onLocationUpdate(
+        LatLng(current.latitude, current.longitude),
+        speedKmh: 40, // 표시용 고정값
+        targetBearing: _calculateBearing(current, next),
+      );
+
+      _simIndex++;
+    });
+  }
+
+  /// 폴리라인을 [intervalMeters] 간격으로 균일하게 보간한다.
+  /// 원본은 좌표 간 거리가 들쑥날쑥해 그대로 쓰면 속도가 불규칙해진다.
+  List<RoutePoint> _interpolatePolyline(
+    List<RoutePoint> original, {
+    double intervalMeters = 10,
+  }) {
+    if (original.length < 2) return List.of(original);
+
+    final result = <RoutePoint>[original.first];
+    for (var i = 0; i < original.length - 1; i++) {
+      final start = original[i];
+      final end = original[i + 1];
+      final segment = _haversineDistance(
+        start.latitude,
+        start.longitude,
+        end.latitude,
+        end.longitude,
+      );
+
+      if (segment <= intervalMeters) {
+        result.add(end);
+        continue;
+      }
+
+      final steps = (segment / intervalMeters).ceil();
+      for (var s = 1; s <= steps; s++) {
+        final t = s / steps;
+        result.add(RoutePoint(
+          latitude: start.latitude + (end.latitude - start.latitude) * t,
+          longitude: start.longitude + (end.longitude - start.longitude) * t,
+        ));
+      }
+    }
+    return result;
   }
 
   // ── GPS 추적 ──
@@ -123,33 +228,82 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
   void _onPositionUpdate(Position position) {
     if (!mounted) return;
 
-    setState(() {
-      _currentPosition = position;
-      _currentSpeed = position.speed * 3.6; // m/s → km/h
-    });
-
     if (kDebugMode) {
       debugPrint('[Nav] GPS 위치: ${position.latitude}, ${position.longitude}, '
           '속도: ${(position.speed * 3.6).toStringAsFixed(1)}km/h');
     }
 
     // 정지 상태의 heading은 튀는 값이 많아 주행 중일 때만 반영한다.
-    if (position.heading != 0 && position.speed > 1.0) {
-      _currentBearing = position.heading;
+    final hasHeading = position.heading != 0 && position.speed > 1.0;
+
+    _onLocationUpdate(
+      LatLng(position.latitude, position.longitude),
+      speedKmh: position.speed * 3.6,
+      targetBearing: hasHeading ? position.heading : null,
+    );
+  }
+
+  /// GPS·시뮬레이션 공통 위치 갱신 경로.
+  ///
+  /// [targetBearing]이 있으면 급격한 회전을 막기 위해 보간해서 반영한다.
+  void _onLocationUpdate(
+    LatLng latLng, {
+    required double speedKmh,
+    double? targetBearing,
+    bool smoothBearing = true,
+  }) {
+    if (!mounted) return;
+
+    if (targetBearing != null) {
+      _currentBearing = smoothBearing
+          ? _smoothBearing(_currentBearing, targetBearing)
+          : targetBearing;
     }
 
-    _updateMarkerPosition(position);
-    _updateRemaining(position);
-    _checkBumpProximity(position);
-    _moveCameraToPosition(position);
+    setState(() {
+      _currentLatLng = latLng;
+      _currentSpeed = speedKmh;
+    });
+
+    _updateMarkerPosition(latLng);
+    _updateRemaining(latLng);
+    _checkBumpProximity(latLng);
+    _moveCameraWithOffset(latLng, _currentBearing);
+  }
+
+  /// 방위각을 한 번에 [_maxBearingStep]도까지만 움직여 지도 회전을 부드럽게 한다.
+  double _smoothBearing(double current, double target) {
+    var diff = target - current;
+    while (diff > 180) {
+      diff -= 360;
+    }
+    while (diff < -180) {
+      diff += 360;
+    }
+    if (diff.abs() > _maxBearingStep) {
+      diff = diff.sign * _maxBearingStep;
+    }
+    final next = current + diff;
+    return (next % 360 + 360) % 360;
+  }
+
+  /// 두 지점 사이의 방위각(0~360, 북쪽 기준 시계방향)
+  double _calculateBearing(RoutePoint from, RoutePoint to) {
+    final lat1 = _toRad(from.latitude);
+    final lat2 = _toRad(to.latitude);
+    final dLng = _toRad(to.longitude - from.longitude);
+
+    final y = sin(dLng) * cos(lat2);
+    final x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLng);
+    final deg = atan2(y, x) * 180 / pi;
+    return (deg % 360 + 360) % 360;
   }
 
   /// 현재 위치 마커를 지도 좌표계에서 이동시킨다.
-  Future<void> _updateMarkerPosition(Position position) async {
+  Future<void> _updateMarkerPosition(LatLng latLng) async {
     final controller = _mapController;
     if (controller == null) return;
 
-    final latLng = LatLng(position.latitude, position.longitude);
     try {
       if (_myPoi == null) {
         final icon = KImage.fromData(
@@ -165,8 +319,8 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
           rank: 30000,
         );
       } else {
-        // 300ms 보간 이동 — GPS 갱신 간격에 맞춰 부드럽게 따라간다.
-        await _myPoi!.move(latLng, 300);
+        // 갱신 주기에 맞춰 보간 이동 — 마커가 끊기지 않고 미끄러지듯 움직인다.
+        await _myPoi!.move(latLng, widget.simulationMode ? 200 : 300);
       }
     } catch (e) {
       debugPrint('[Nav] 마커 이동 실패: $e');
@@ -174,8 +328,8 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
   }
 
   /// 현재 위치에서 경로 끝까지의 잔여 거리/시간 추정
-  void _updateRemaining(Position position) {
-    final polyline = widget.route.polyline;
+  void _updateRemaining(LatLng latLng) {
+    final polyline = widget.routeInfo.polyline;
     if (polyline.isEmpty) return;
 
     // 현재 위치에서 가장 가까운 경로 지점
@@ -183,8 +337,8 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
     var closestDist = double.infinity;
     for (var i = 0; i < polyline.length; i++) {
       final dist = _haversineDistance(
-        position.latitude,
-        position.longitude,
+        latLng.latitude,
+        latLng.longitude,
         polyline[i].latitude,
         polyline[i].longitude,
       );
@@ -206,14 +360,14 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
     }
 
     // 잔여 거리 비율로 시간 추정 (실시간 교통 반영 불가)
-    final totalDist = widget.route.distanceMeters.toDouble();
+    final totalDist = widget.routeInfo.distanceMeters.toDouble();
     final ratio =
         totalDist > 0 ? (remainingDist / totalDist).clamp(0.0, 1.0) : 0.0;
 
     if (!mounted) return;
     setState(() {
       _remainingMeters = remainingDist.toInt();
-      _remainingSeconds = (widget.route.durationSeconds * ratio).toInt();
+      _remainingSeconds = (widget.routeInfo.durationSeconds * ratio).toInt();
     });
 
     if (kDebugMode) {
@@ -225,8 +379,8 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
   }
 
   /// 경로 위 방지턱 접근 감지
-  void _checkBumpProximity(Position position) {
-    final bumps = widget.route.bumpsOnRoute;
+  void _checkBumpProximity(LatLng latLng) {
+    final bumps = widget.routeInfo.bumpsOnRoute;
     if (bumps.isEmpty) return;
 
     SpeedBump? nearest;
@@ -236,8 +390,8 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
       if (_warnedBumpIds.contains(bump.id)) continue; // 이미 지난 방지턱
 
       final dist = _haversineDistance(
-        position.latitude,
-        position.longitude,
+        latLng.latitude,
+        latLng.longitude,
         bump.latitude,
         bump.longitude,
       );
@@ -263,24 +417,58 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
 
   // ── 지도 ──
 
-  /// 카메라를 현재 위치로 이동하고 진행 방향이 화면 위쪽이 되도록 회전(heading-up).
+  /// 줌 레벨별 카메라 전방 오프셋 거리(m).
+  ///
+  /// 값이 클수록 마커가 화면 아래쪽에 놓인다. 실제 내비 앱처럼
+  /// 마커를 화면 하단 약 30% 지점에 두기 위한 경험적 기준값이다.
+  double _offsetForZoom(int zoomLevel) {
+    switch (zoomLevel) {
+      case 15:
+        return 150;
+      case 16:
+        return 80;
+      case 17:
+        return 40;
+      default:
+        // 줌이 1 오를 때마다 축척이 절반이 되므로 거리도 절반으로 잡는다.
+        return 40 * pow(2, 17 - zoomLevel).toDouble();
+    }
+  }
+
+  /// 카메라를 진행 방향 앞쪽으로 당겨서 마커가 화면 하단 30%에 오게 하고,
+  /// 진행 방향이 화면 위쪽이 되도록 회전한다(heading-up).
+  ///
+  /// SDK에 카메라 anchor/offset API가 없어(padding은 fitMapPoints 전용)
+  /// 카메라 중심 좌표 자체를 전방으로 이동시키는 방식으로 구현했다.
+  /// POI 좌표는 실제 위치 그대로이므로 마커 끝점은 경로선 위에 유지된다.
   ///
   /// 사용자가 지도를 직접 조작 중이면 추적하지 않는다(마커만 갱신).
-  Future<void> _moveCameraToPosition(Position position) async {
+  Future<void> _moveCameraWithOffset(LatLng latLng, double bearing) async {
     final controller = _mapController;
     if (controller == null || _isUserInteracting) return;
+
+    final distance = _offsetForZoom(_navZoomLevel);
+    final bearingRad = bearing * pi / 180;
+
+    const metersPerDegLat = 111320.0;
+    final cosLat = cos(latLng.latitude * pi / 180);
+    final centerLat =
+        latLng.latitude + (distance / metersPerDegLat) * cos(bearingRad);
+    final centerLng = latLng.longitude +
+        (distance / (metersPerDegLat * (cosLat.abs() < 1e-6 ? 1e-6 : cosLat))) *
+            sin(bearingRad);
 
     try {
       // 이동과 회전을 한 번의 카메라 업데이트로 처리해야 흔들림이 적다.
       await controller.moveCamera(
         CameraUpdate.newCameraPos(
           CameraPosition(
-            LatLng(position.latitude, position.longitude),
+            LatLng(centerLat, centerLng),
             _navZoomLevel,
-            rotationAngle: _currentBearing,
+            rotationAngle: bearing,
           ),
         ),
-        animation: const CameraAnimation(300),
+        animation: CameraAnimation(widget.simulationMode ? 200 : 300),
       );
     } catch (e) {
       debugPrint('[Nav] 카메라 이동 실패: $e');
@@ -290,8 +478,8 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
   /// '현재 위치로' 버튼 — 추적을 다시 켠다.
   Future<void> _resumeTracking() async {
     setState(() => _isUserInteracting = false);
-    final pos = _currentPosition;
-    if (pos != null) await _moveCameraToPosition(pos);
+    final latLng = _currentLatLng;
+    if (latLng != null) await _moveCameraWithOffset(latLng, _currentBearing);
   }
 
   /// 경로 폴리라인 + 방지턱/도착 마커 표시
@@ -299,7 +487,7 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
     final controller = _mapController;
     if (controller == null) return;
 
-    final route = widget.route;
+    final route = widget.routeInfo;
     final coords =
         route.polyline.map((p) => LatLng(p.latitude, p.longitude)).toList();
     if (coords.length < 2) return;
@@ -359,9 +547,9 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
     }
 
     // 초기 카메라
-    final pos = _currentPosition;
-    if (pos != null) {
-      await _moveCameraToPosition(pos);
+    final latLng = _currentLatLng;
+    if (latLng != null) {
+      await _moveCameraWithOffset(latLng, _currentBearing);
     } else {
       try {
         await controller
@@ -390,7 +578,7 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('도착했습니다'),
         content: Text(
-          '안심점수 ${widget.route.safetyScore.toStringAsFixed(0)}점으로 '
+          '안심점수 ${widget.routeInfo.safetyScore.toStringAsFixed(0)}점으로 '
           '안전하게 도착했어요!',
         ),
         actions: [
@@ -438,7 +626,7 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
   @override
   Widget build(BuildContext context) {
     final accent =
-        widget.route.isSafeRoute ? AppColors.primary : AppColors.normalRoute;
+        widget.routeInfo.isSafeRoute ? AppColors.primary : AppColors.normalRoute;
 
     return Scaffold(
       body: Stack(
@@ -448,11 +636,11 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
             KakaoMap(
               option: KakaoMapOption(
                 position: LatLng(
-                  widget.route.polyline.isNotEmpty
-                      ? widget.route.polyline.first.latitude
+                  widget.routeInfo.polyline.isNotEmpty
+                      ? widget.routeInfo.polyline.first.latitude
                       : 37.5665,
-                  widget.route.polyline.isNotEmpty
-                      ? widget.route.polyline.first.longitude
+                  widget.routeInfo.polyline.isNotEmpty
+                      ? widget.routeInfo.polyline.first.longitude
                       : 126.9780,
                 ),
                 zoomLevel: 16,
@@ -461,8 +649,8 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
               onMapReady: (controller) {
                 _mapController = controller;
                 _drawRouteOnMap();
-                final pos = _currentPosition;
-                if (pos != null) _updateMarkerPosition(pos);
+                final latLng = _currentLatLng;
+                if (latLng != null) _updateMarkerPosition(latLng);
               },
               // 사용자가 지도를 만지면 자동 추적을 중단한다.
               onCameraMoveStart: (gesture) {
@@ -529,7 +717,7 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Icon(
-                          widget.route.isSafeRoute
+                          widget.routeInfo.isSafeRoute
                               ? Icons.shield_rounded
                               : Icons.directions_car_rounded,
                           color: Colors.white,
@@ -543,7 +731,7 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              widget.route.isSafeRoute
+                              widget.routeInfo.isSafeRoute
                                   ? '안심 경로 안내 중'
                                   : '최단 경로 안내 중',
                               style: const TextStyle(
@@ -554,8 +742,8 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '안심점수 ${widget.route.safetyScore.toStringAsFixed(0)}점 · '
-                              '방지턱 ${widget.route.bumpsOnRoute.length}개',
+                              '안심점수 ${widget.routeInfo.safetyScore.toStringAsFixed(0)}점 · '
+                              '방지턱 ${widget.routeInfo.bumpsOnRoute.length}개',
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.85),
                                 fontSize: 14,
@@ -666,6 +854,30 @@ class _NavigationPageState extends ConsumerState<NavigationPage> {
               ),
             ),
           ),
+
+          // 시뮬레이션(테스트) 모드 배지.
+          // 상단 패널에 가리지 않도록 Stack의 마지막에 둔다.
+          if (widget.simulationMode)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 8,
+              right: 16,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.orange,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text(
+                  '시뮬레이션',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

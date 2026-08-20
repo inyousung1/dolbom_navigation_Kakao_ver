@@ -54,9 +54,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'navigation',
         builder: (context, state) {
           // 폴리라인·방지턱을 쓰려면 RouteInfo 전체가 필요하다.
-          final routeInfo = state.extra as RouteInfo?;
-          if (routeInfo == null) return const HomePage(); // 잘못된 접근
-          return NavigationPage(route: routeInfo);
+          // extra는 {routeInfo, simulationMode} 형태의 Map이다.
+          final extra = state.extra;
+          if (extra is! Map) return const HomePage(); // 잘못된 접근
+          final routeInfo = extra['routeInfo'];
+          if (routeInfo is! RouteInfo) return const HomePage();
+          return NavigationPage(
+            routeInfo: routeInfo,
+            simulationMode: extra['simulationMode'] as bool? ?? false,
+          );
         },
       ),
       GoRoute(

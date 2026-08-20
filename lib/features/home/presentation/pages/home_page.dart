@@ -22,7 +22,6 @@ class HomePage extends ConsumerStatefulWidget {
 }
 
 class _HomePageState extends ConsumerState<HomePage> {
-  KakaoMapController? _mapController;
   Poi? _myLocationPoi;
 
   /// 현재 위치를 지도 중심으로 옮기고 네이티브 마커(POI)로 표시한다.
@@ -78,10 +77,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           // 전면 지도. 카카오맵 미지원 ABI에서는 자리표시자로 대체한다.
           if (PlatformUtils.supportsKakaoMap)
             KakaoMap(
-              onMapReady: (controller) {
-                _mapController = controller;
-                _moveToCurrentLocation(controller);
-              },
+              onMapReady: _moveToCurrentLocation,
               onMapError: (e) => debugPrint('[Home] 지도 오류: $e'),
             )
           else

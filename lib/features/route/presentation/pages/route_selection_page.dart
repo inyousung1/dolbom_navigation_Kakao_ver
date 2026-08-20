@@ -319,6 +319,16 @@ class _RouteSelectionPageState extends ConsumerState<RouteSelectionPage> {
     }
   }
 
+  /// 내비게이션 시작. 길게 누르면 [simulationMode]로 진입한다.
+  ///
+  /// 폴리라인·방지턱까지 넘겨야 내비게이션 화면이 지도를 그릴 수 있다.
+  void _startNavigation({required bool simulationMode}) {
+    context.push('/navigation', extra: {
+      'routeInfo': _routes[_selectedIndex],
+      'simulationMode': simulationMode,
+    });
+  }
+
   // ── UI 조각 ──
 
   Widget _circleButton(IconData icon, VoidCallback onTap) {
@@ -443,23 +453,23 @@ class _RouteSelectionPageState extends ConsumerState<RouteSelectionPage> {
             );
           }),
 
-          // 안내 시작 버튼
+          // 안내 시작 버튼 (길게 누르면 시뮬레이션 모드)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-            child: ElevatedButton(
-              onPressed: () {
-                // 폴리라인·방지턱까지 넘겨야 내비게이션 화면이 지도를 그릴 수 있다.
-                context.push('/navigation', extra: _routes[_selectedIndex]);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _routes[_selectedIndex].isSafeRoute
-                    ? AppColors.primary
-                    : AppColors.normalRoute,
-              ),
-              child: Text(
-                _routes[_selectedIndex].isSafeRoute
-                    ? '안심 경로로 안내 시작'
-                    : '최단 경로로 안내 시작',
+            child: GestureDetector(
+              onLongPress: () => _startNavigation(simulationMode: true),
+              child: ElevatedButton(
+                onPressed: () => _startNavigation(simulationMode: false),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _routes[_selectedIndex].isSafeRoute
+                      ? AppColors.primary
+                      : AppColors.normalRoute,
+                ),
+                child: Text(
+                  _routes[_selectedIndex].isSafeRoute
+                      ? '안심 경로로 안내 시작'
+                      : '최단 경로로 안내 시작',
+                ),
               ),
             ),
           ),
