@@ -1,0 +1,33 @@
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+        // Kakao Maven Repository (로그인/공통 SDK)
+        maven { url 'https://devrepo.kakao.com/nexus/content/groups/public/' }
+        // Kakao Mobility KNSDK (길찾기/내비게이션) — 위 저장소와 별개다
+        maven { url 'https://devrepo.kakaomobility.com/repository/kakao-mobility-android-knsdk-public/' }
+    }
+}
+
+rootProject.buildDir = "../build"
+subprojects {
+    project.buildDir = "${rootProject.buildDir}/${project.name}"
+
+    // sensors_plus 4.0.2 등 구버전 플러그인이 compileSdk 33으로 빌드되는데,
+    // 이들이 끌어오는 androidx 라이브러리는 compileSdk 34 이상을 요구해
+    // checkDebugAarMetadata 단계에서 빌드가 실패한다.
+    // 플러그인 모듈의 compileSdk를 앱과 동일하게 맞춘다.
+    afterEvaluate { proj ->
+        if (proj.hasProperty('android')) {
+            proj.android {
+                if (compileSdk == null || compileSdk < 35) {
+                    compileSdk = 35
+                }
+            }
+        }
+    }
+}
+
+tasks.register("clean", Delete) {
+    delete rootProject.buildDir
+}

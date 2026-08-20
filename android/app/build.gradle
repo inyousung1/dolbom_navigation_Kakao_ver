@@ -1,0 +1,56 @@
+plugins {
+    id "com.android.application"
+    id "kotlin-android"
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+android {
+    namespace "com.safebump.dolbom_navigation"
+    compileSdk 35
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+
+    kotlinOptions {
+        jvmTarget = "11"
+    }
+
+    defaultConfig {
+        applicationId "com.safebump.dolbom_navigation"
+        // KNSDK(knsdk_ui 1.12.7)가 minSdkVersion 26을 요구하므로 24에서 상향.
+        // 24로 두면 manifest merger가 실패한다. Android 7.x 기기는 지원 대상에서 제외된다.
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildTypes {
+        release {
+            signingConfig signingConfigs.debug
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+flutter {
+    source "../.."
+}
+
+dependencies {
+    // Kakao Mobility KNSDK
+    // 주의: 배포 형태가 AAR 파일이 아니라 Maven 아티팩트다.
+    // 저장소는 루트 build.gradle의 devrepo.kakaomobility.com 에 선언되어 있다.
+    implementation 'com.kakaomobility.knsdk:knsdk_ui:1.12.7'
+
+    // knsdk_ui의 내장 레이아웃이 ConstraintLayout/Material 속성을 참조하므로
+    // 이들이 없으면 :app:processDebugResources 에서 AAPT 링크 오류가 난다.
+    // (knsdk-test 프로젝트와 동일한 구성)
+    implementation 'androidx.core:core-ktx:1.12.0'
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'com.google.android.material:material:1.11.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+}

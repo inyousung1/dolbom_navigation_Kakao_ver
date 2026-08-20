@@ -1,0 +1,81 @@
+name: dolbom_navigation
+description: 임산부를 위한 방지턱 회피 안심 내비게이션
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.2.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # 상태관리
+  flutter_riverpod: ^2.5.1
+  riverpod_annotation: ^2.3.5
+
+  # 네비게이션
+  go_router: ^14.2.0
+
+  # 로컬 DB
+  sqflite: ^2.3.2
+  path: ^1.9.0
+  path_provider: ^2.1.2
+
+  # 위치
+  geolocator: ^11.0.0
+  permission_handler: ^11.3.0
+
+  # 네트워크
+  dio: ^5.4.1
+
+  # 지도
+  kakao_map_sdk: ^1.2.6
+
+  # 유틸리티
+  equatable: ^2.0.5
+  freezed_annotation: ^2.4.1
+  json_annotation: ^4.8.1
+  collection: ^1.18.0
+
+  # UI
+  google_fonts: ^6.1.0
+  flutter_svg: ^2.0.10+1
+  shimmer: ^3.0.0
+  cached_network_image: ^3.3.1
+
+  # 센서 (크라우드소싱)
+  sensors_plus: ^4.0.2
+
+  # 소셜 로그인
+  kakao_flutter_sdk_user: ^1.9.1+2
+  google_sign_in: ^6.2.1
+
+  # 환경변수
+  flutter_dotenv: ^5.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.1
+  build_runner: ^2.4.8
+  freezed: ^2.4.7
+  json_serializable: ^6.7.1
+  riverpod_generator: ^2.4.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/data/
+    - assets/images/
+    - .env
+
+  # NOTE: Pretendard 폰트 파일(assets/fonts/*.otf)이 zip에 포함되어 있지 않고
+  # 코드에서도 fontFamily로 참조하지 않아 fonts 블록을 제거했습니다.
+  # 폰트를 추가하려면 otf 파일을 assets/fonts/에 넣고 아래를 복원하세요.
+  # fonts:
+  #   - family: Pretendard
+  #     fonts:
+  #       - asset: assets/fonts/Pretendard-Regular.otf
+  #         weight: 400
