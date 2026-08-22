@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace "com.safebump.dolbom_navigation"
-    compileSdk 35
+    compileSdk 36
+    ndkVersion "28.2.13676358"
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11

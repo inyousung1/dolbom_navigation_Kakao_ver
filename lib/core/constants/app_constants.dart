@@ -11,7 +11,7 @@ class AppConstants {
   static const double impactDangerThreshold = 1.0;
 
   // 방지턱 매칭
-  static const double bumpMatchRadiusMeters = 30.0; // GPS 매칭 반경
+  static const double bumpMatchRadiusMeters = 3.0; // 경로-방지턱 좌표 매칭 반경
   static const double bumpDeduplicateRadiusMeters = 5.0; // 중복 제거 반경
 
   // 크라우드소싱

@@ -18,8 +18,7 @@ class SensorService {
   StreamSubscription<UserAccelerometerEvent>? _sensorSub;
   StreamSubscription<Position>? _locationSub;
 
-  final _bumpDetectionController =
-      StreamController<BumpDetection>.broadcast();
+  final _bumpDetectionController = StreamController<BumpDetection>.broadcast();
 
   // 센서 데이터 버퍼
   final List<_SensorSample> _buffer = [];
@@ -46,7 +45,7 @@ class SensorService {
     _locationSub = Geolocator.getPositionStream(
       locationSettings: const LocationSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 5,
+        distanceFilter: 3,
       ),
     ).listen((pos) {
       _lastPosition = pos;
@@ -87,8 +86,7 @@ class SensorService {
     final features = _extractFeatures();
 
     // 임계값 기반 1차 필터 (ML 모델 대체용 — 실 서비스 시 TFLite로 교체)
-    if (features.peakAcceleration >= _peakThreshold &&
-        features.energy >= 2.0) {
+    if (features.peakAcceleration >= _peakThreshold && features.energy >= 2.0) {
       final detection = BumpDetection(
         latitude: _lastPosition!.latitude,
         longitude: _lastPosition!.longitude,
