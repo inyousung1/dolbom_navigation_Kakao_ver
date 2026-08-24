@@ -58,20 +58,19 @@ class _RouteSelectionPageState extends ConsumerState<RouteSelectionPage> {
   }
 
   Future<void> _searchRoutes() async {
-    final directionsService = ref.read(kakaoDirectionsProvider);
-    final safetyService = ref.read(safetyScoreServiceProvider);
+    final backendService = ref.read(backendRouteProvider);
 
     try {
-      // 1. 경로 탐색 (REST Directions API — polyline 확보용)
-      //    KNSDK는 polyline을 노출하지 않으므로 실주행 안내 전용으로만 쓴다.
-      final rawRoutes = await directionsService.searchRoutes(
+      // 백엔드가 T-map 다중 경로 탐색 + 방지턱 매칭 + 점수 산출을 일괄 처리.
+      // 반환값은 이미 [안심경로, 최단경로] 2개로 정렬되어 있다.
+      final rankedRoutes = await backendService.searchRoutes(
         startLat: widget.startLat,
         startLng: widget.startLng,
         endLat: widget.endLat,
         endLng: widget.endLng,
       );
 
-      if (rawRoutes.isEmpty) {
+      if (rankedRoutes.isEmpty) {
         if (!mounted) return;
         setState(() {
           _isLoading = false;
@@ -79,9 +78,6 @@ class _RouteSelectionPageState extends ConsumerState<RouteSelectionPage> {
         });
         return;
       }
-
-      // 2. 안심점수 계산 및 순위 정렬
-      final rankedRoutes = await safetyService.rankRoutes(routes: rawRoutes);
 
       if (!mounted) return;
       setState(() {
