@@ -27,6 +27,19 @@ class RouteInfo extends Equatable {
   final bool isSafeRoute;             // 안심 경로 여부
   final bool isExpressway;            // 자동차전용도로 포함 여부
 
+  /// 안심점수를 화면에 표시해도 되는지.
+  ///
+  /// 스쿨존 회피 경로는 안심점수와 무관하게 안심경로로 채택하므로 점수를
+  /// 표시하지 않는다. 방지턱 데이터 품질이 낮아 안심점수보다 스쿨존 회피
+  /// 여부가 더 신뢰할 만하다는 판단이다.
+  final bool showSafetyScore;
+
+  /// 스쿨존 회피로 만들어진 안심경로인지 여부
+  final bool isSchoolzoneAvoid;
+
+  /// 카드에 덧붙일 안내 문구 (예: "스쿨존이 많아요")
+  final String? note;
+
   const RouteInfo({
     required this.routeId,
     required this.polyline,
@@ -36,6 +49,9 @@ class RouteInfo extends Equatable {
     this.safetyScore = 100.0,
     this.isSafeRoute = false,
     this.isExpressway = false,
+    this.showSafetyScore = true,
+    this.isSchoolzoneAvoid = false,
+    this.note,
   });
 
   /// 최단 경로 대비 시간 비율 계산
@@ -73,6 +89,9 @@ class RouteInfo extends Equatable {
     double? safetyScore,
     bool? isSafeRoute,
     bool? isExpressway,
+    bool? showSafetyScore,
+    bool? isSchoolzoneAvoid,
+    String? note,
   }) {
     return RouteInfo(
       routeId: routeId ?? this.routeId,
@@ -83,11 +102,21 @@ class RouteInfo extends Equatable {
       safetyScore: safetyScore ?? this.safetyScore,
       isSafeRoute: isSafeRoute ?? this.isSafeRoute,
       isExpressway: isExpressway ?? this.isExpressway,
+      showSafetyScore: showSafetyScore ?? this.showSafetyScore,
+      isSchoolzoneAvoid: isSchoolzoneAvoid ?? this.isSchoolzoneAvoid,
+      note: note ?? this.note,
     );
   }
 
   @override
-  List<Object?> get props => [routeId, safetyScore, isSafeRoute];
+  List<Object?> get props => [
+        routeId,
+        safetyScore,
+        isSafeRoute,
+        showSafetyScore,
+        isSchoolzoneAvoid,
+        note,
+      ];
 }
 
 enum SafetyGrade { excellent, good, fair, poor }
