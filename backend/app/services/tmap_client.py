@@ -2,7 +2,7 @@ import asyncio
 from dataclasses import dataclass, field
 import hashlib
 from json import JSONDecodeError
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import httpx
 
@@ -22,6 +22,10 @@ SEARCH_OPTION_LABELS = {
     12: "이륜차도로우선",
     19: "교통최적+어린이보호구역 회피",
 }
+
+# T-map 경로안내 API가 한 번의 호출에서 허용하는 경유지 개수 상한.
+# 실호출로 확인: 5개까지 성공, 6개부터 HTTP 400 (code 1100).
+MAX_PASS_LIST_POINTS = 5
 
 AUTOMOBILE_ONLY_ROAD_TYPES = {0, 1}
 TUNNEL_NAME_KEYWORDS = ("터널", "지하차도", "지하도로")
@@ -119,9 +123,15 @@ class TmapClient:
         destination: Coordinate,
         search_option: int,
         client: Optional[httpx.AsyncClient] = None,
+        pass_list: Optional[Sequence[LatLon]] = None,
     ) -> TmapRoute:
         if not self.app_key:
             raise RuntimeError("TMAP_APP_KEY is not configured.")
+        if pass_list and len(pass_list) > MAX_PASS_LIST_POINTS:
+            raise ValueError(
+                f"TMAP allows at most {MAX_PASS_LIST_POINTS} waypoints, "
+                f"got {len(pass_list)}."
+            )
 
         payload = {
             "startX": str(origin.lon),
@@ -134,6 +144,8 @@ class TmapClient:
             "trafficInfo": "N",
             "totalValue": "1",
         }
+        if pass_list:
+            payload["passList"] = format_pass_list(pass_list)
         if origin.name:
             payload["startName"] = origin.name
         if destination.name:
@@ -239,6 +251,16 @@ class TmapClient:
         return places
 
 
+def format_pass_list(pass_list: Sequence[LatLon]) -> str:
+    """경유지를 T-map passList 파라미터 형식으로 만든다.
+
+    형식은 '경도,위도'를 '_'로 이은 것이다. 일부 문서에 보이는 ',0,0,0_'이나
+    ',0,G,0' 같은 부가 필드는 실호출 결과 무시되며(동일 응답) 필요하지 않다.
+    좌표 순서를 뒤집으면 code 1009로 거절된다.
+    """
+    return "_".join(f"{lon:.6f},{lat:.6f}" for lat, lon in pass_list)
+
+
 def parse_tmap_route(data: Dict[str, Any], search_option: int) -> TmapRoute:
     features = data.get("features") or []
     polyline: List[LatLon] = []
@@ -246,6 +268,14 @@ def parse_tmap_route(data: Dict[str, Any], search_option: int) -> TmapRoute:
     summary_props: Dict[str, Any] = {}
     distance_sum = 0.0
     time_sum = 0.0
+
+    # 경유지(passList)를 쓰면 응답 끝에 경유지 마커용 feature가 덧붙는다.
+    # 이들은 lineIndex가 없고 경로의 일부도 아니므로, 그대로 이어붙이면
+    # 도착지에서 경유지로 되돌아가는 가짜 직선이 생긴다.
+    has_line_index = any(
+        (feature.get("properties") or {}).get("lineIndex") is not None
+        for feature in features
+    )
 
     for feature in features:
         geometry = feature.get("geometry") or {}
@@ -255,6 +285,9 @@ def parse_tmap_route(data: Dict[str, Any], search_option: int) -> TmapRoute:
             "totalDistance" in properties or "totalTime" in properties
         ):
             summary_props = properties
+
+        if has_line_index and properties.get("lineIndex") is None:
+            continue
 
         if geometry.get("type") == "LineString":
             segment_polyline = _parse_line(geometry.get("coordinates") or [])
