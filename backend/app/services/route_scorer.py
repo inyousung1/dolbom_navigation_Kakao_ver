@@ -139,7 +139,7 @@ def build_candidate_routes(
         )
         normalization_distance_km = max(1.0, scorable_distance_m / 1000.0)
         impact_per_10km = impact_sum * 10.0 / normalization_distance_km
-        distance_normalized_score = max(0.0, 100.0 - impact_per_10km)
+        normalized_score = distance_normalized_score(route, impact_sum)
 
         candidates.append(
             CandidateRoute(
@@ -148,9 +148,9 @@ def build_candidate_routes(
                 search_options=list(route.search_options),
                 search_option_label=route.label,
                 rank=0,
-                score=round(distance_normalized_score, 3),
+                score=round(normalized_score, 3),
                 raw_score=round(comfort_score, 3),
-                distance_normalized_score=round(distance_normalized_score, 3),
+                distance_normalized_score=round(normalized_score, 3),
                 impact_per_10km=round(impact_per_10km, 3),
                 summary=route.summary,
                 added_time_s=round(added_time_s, 1),
@@ -184,6 +184,23 @@ def build_candidate_routes(
     for idx, candidate in enumerate(candidates, start=1):
         candidate.rank = idx
     return candidates
+
+
+def distance_normalized_score(route: TmapRoute, impact_sum: float) -> float:
+    """감점 합을 '10km당 감점'으로 환산한 안심점수.
+
+    방지턱이 놓일 수 없는 자동차전용도로 구간은 정규화 분모에서 뺀다.
+    그래야 고속도로 비중이 큰 장거리 경로의 점수가 부풀지 않는다.
+    """
+    expressway_distance_m = min(
+        route.summary.total_distance_m, route.expressway_distance_m
+    )
+    scorable_distance_m = max(
+        0.0, route.summary.total_distance_m - expressway_distance_m
+    )
+    normalization_distance_km = max(1.0, scorable_distance_m / 1000.0)
+    impact_per_10km = impact_sum * 10.0 / normalization_distance_km
+    return max(0.0, 100.0 - impact_per_10km)
 
 
 def calculate_route_penalty(

@@ -69,9 +69,17 @@ class BackendRouteService {
       final recommendedId = data['recommended_route_id'] as String?;
       final fastestId = data['fastest_route_id'] as String?;
 
+      // 안심경로가 어떻게 만들어졌는지: "schoolzone" | "detour" | "none"
+      final alternativeKind = data['alternative_kind'] as String? ?? 'none';
+      // 스쿨존 회피 경로는 안심점수와 무관하게 채택하므로 점수를 표시하지 않는다.
+      final showSafetyScore = data['show_safety_score'] as bool? ?? true;
+      // 최단경로 카드에 덧붙일 문구 (예: "스쿨존이 많아요")
+      final shortestNote = data['shortest_route_note'] as String?;
+
       if (kDebugMode) {
         debugPrint('[Backend] 후보 ${candidates.length}개, '
-            '추천=$recommendedId, 최단=$fastestId');
+            '추천=$recommendedId, 최단=$fastestId, '
+            '대안=$alternativeKind, 점수표시=$showSafetyScore');
       }
 
       // 후보 경로를 RouteInfo로 변환
@@ -122,8 +130,16 @@ class BackendRouteService {
 
       // 항상 [안심경로, 최단경로] 2개 반환
       return [
-        safeRoute.copyWith(isSafeRoute: true),
-        fastRoute.copyWith(isSafeRoute: false),
+        safeRoute.copyWith(
+          isSafeRoute: true,
+          showSafetyScore: showSafetyScore,
+          isSchoolzoneAvoid: alternativeKind == 'schoolzone',
+        ),
+        fastRoute.copyWith(
+          isSafeRoute: false,
+          showSafetyScore: showSafetyScore,
+          note: shortestNote,
+        ),
       ];
     } on DioException catch (e) {
       debugPrint('[Backend] API 호출 실패: '

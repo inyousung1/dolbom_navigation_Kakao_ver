@@ -574,22 +574,46 @@ class _RouteCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      Text(
-                        '안심점수 ${route.safetyScore.toStringAsFixed(0)}점',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: _scoreColor(route.safetyScore),
-                        ),
+                      // 스쿨존 회피로 안심경로를 정한 경우에는 안심점수 대신
+                      // 안내 문구를 보여준다. 이때 안심경로는 점수와 무관하게
+                      // 채택되므로 점수를 나란히 두면 카드끼리 모순돼 보인다.
+                      // 방지턱 개수도 같은 이유로 숨긴다. 개수를 남겨두면
+                      // 안심경로 쪽이 더 많게 나올 수 있어 점수를 숨긴 의미가
+                      // 없어진다.
+                      Flexible(
+                        child: route.showSafetyScore
+                            ? Text(
+                                '안심점수 ${route.safetyScore.toStringAsFixed(0)}점',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: _scoreColor(route.safetyScore),
+                                ),
+                              )
+                            : Text(
+                                route.isSafeRoute
+                                    ? '스쿨존을 피해가요'
+                                    : (route.note ?? '스쿨존이 많아요'),
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: route.isSafeRoute
+                                      ? AppColors.safeRouteStroke
+                                      : AppColors.warning,
+                                ),
+                              ),
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '방지턱 ${route.bumpsOnRoute.length}개',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.textSecondary,
+                      if (route.showSafetyScore) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          '방지턱 ${route.bumpsOnRoute.length}개',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.textSecondary,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
                 ],
